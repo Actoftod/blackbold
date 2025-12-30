@@ -1,0 +1,7 @@
+{
+  "name": "JerseySwap Pro",
+  "description": "A high-performance jersey swapping application blending Nike's aggressive sports aesthetic with Apple's premium UX, powered by Gemini 2.5 Flash Image.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
