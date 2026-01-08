@@ -1,86 +1,12 @@
-import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
-import { AppStep, Team, League, SwapState } from './types';
+import React, { useState, useRef, useCallback } from 'react';
+import { AppStep, SwapState } from './types';
 import { TEAMS, LEAGUES } from './constants';
 import { GeminiService } from './services/geminiService';
 import { StorageService } from './services/storageService';
-
-// --- Sub-Components ---
-
-const Nav = ({ onReset }: { onReset: () => void }) => (
-  <nav className="fixed top-0 left-0 right-0 z-50 glass border-b border-white/10 px-4 py-2 md:px-12 md:py-6 flex items-center justify-between safe-top">
-    <div className="flex items-center cursor-pointer clickable" onClick={onReset}>
-      <img 
-        src="https://storage.googleapis.com/jerseyswap/logos/logo.png" 
-        className="h-7 md:h-12 w-auto object-contain drop-shadow-lg" 
-        alt="JerseySwap Pro Logo" 
-      />
-    </div>
-    <button 
-      onClick={onReset} 
-      className="bg-white text-black text-[10px] md:text-xs font-oswald px-4 md:px-8 py-2 md:py-3 rounded-full uppercase tracking-wider active:bg-[#00ff00] transition-colors"
-      aria-label="Reset App"
-    >
-      RESET
-    </button>
-  </nav>
-);
-
-const LeagueTicker = () => {
-  const items = useMemo(() => [...LEAGUES, ...LEAGUES, ...LEAGUES], []);
-  
-  return (
-    <div className="w-full overflow-hidden py-10 relative">
-      <div className="absolute inset-y-0 left-0 w-24 md:w-48 bg-gradient-to-r from-[#080808] to-transparent z-10"></div>
-      <div className="absolute inset-y-0 right-0 w-24 md:w-48 bg-gradient-to-l from-[#080808] to-transparent z-10"></div>
-      <div className="flex whitespace-nowrap animate-marquee">
-        {items.map((league, idx) => (
-          <div key={`${league.id}-${idx}`} className="flex items-center gap-6 mx-8 md:mx-16 opacity-20 hover:opacity-100 transition-opacity grayscale hover:grayscale-0">
-            <img src={league.logo} alt={league.name} className="h-8 md:h-14 w-auto object-contain" />
-            <span className="font-oswald text-sm md:text-xl">{league.name}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-const BackgroundVideo = ({ active }: { active: boolean }) => {
-  if (!active) return null;
-  
-  return (
-    <>
-      <video 
-        autoPlay 
-        loop 
-        muted 
-        playsInline 
-        className="video-bg"
-      >
-        <source src="https://storage.googleapis.com/jerseyswap/uploads/dark_clouds_with_lightning.mp4" type="video/mp4" />
-        {/* Fallback video if primary is unavailable */}
-        <source src="https://cdn.pixabay.com/video/2021/08/04/83911-584742749_large.mp4" type="video/mp4" />
-      </video>
-      <div className="video-overlay" />
-    </>
-  );
-};
-
-const Footer = () => (
-  <footer className="py-8 px-4 md:px-12 border-t border-white/5 flex flex-col md:flex-row items-center justify-between text-[9px] md:text-[11px] text-zinc-600 uppercase tracking-[0.2em] font-bold gap-6">
-    <div className="flex gap-8">
-      <span className="opacity-40 tracking-normal font-oswald italic">© 2025 JS PRO</span>
-      <a href="#" className="hover:text-white transition-colors py-2 font-oswald italic">Privacy</a>
-      <a href="#" className="hover:text-white transition-colors py-2 font-oswald italic">Terms</a>
-    </div>
-    <div className="flex items-center gap-4">
-      <div className="flex gap-1.5">
-        <div className="w-1.5 h-1.5 bg-[#00ff00] rounded-full animate-pulse"></div>
-        <div className="w-1.5 h-1.5 bg-[#00ff00] rounded-full animate-pulse [animation-delay:200ms]"></div>
-      </div>
-      <span className="opacity-60 font-oswald italic tracking-wider">NEURAL LINK ACTIVE</span>
-    </div>
-  </footer>
-);
+import { Nav } from './components/Nav';
+import { Footer } from './components/Footer';
+import { LeagueTicker } from './components/LeagueTicker';
+import { BackgroundVideo } from './components/BackgroundVideo';
 
 const App: React.FC = () => {
   const [step, setStep] = useState<AppStep>('landing');
@@ -106,59 +32,62 @@ const App: React.FC = () => {
     setStep('landing');
     setState({ image: null, league: null, team: null, number: '23', removeBackground: false });
     setResultImage(null);
+  }, [stopCamera]);
+
+  const handleImageUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsLoading(true);
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const base64 = reader.result as string;
+      await storageService.current.uploadAsset(base64, 'UPLOADS', file.name);
+      setState(prev => ({ ...prev, image: base64 }));
+      setStep('league-select');
+      setIsLoading(false);
+    };
+    reader.readAsDataURL(file);
   }, []);
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setIsLoading(true);
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64 = reader.result as string;
-        await storageService.current.uploadAsset(base64, 'UPLOADS', file.name);
-        setState(prev => ({ ...prev, image: base64 }));
-        setStep('league-select');
-        setIsLoading(false);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const startCamera = async () => {
+  const startCamera = useCallback(async () => {
     setIsCameraOpen(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false
+      });
       if (videoRef.current) videoRef.current.srcObject = stream;
     } catch (err) {
       console.error("Camera error:", err);
       setIsCameraOpen(false);
       alert("Camera access denied.");
     }
-  };
+  }, []);
 
-  const stopCamera = () => {
+  const stopCamera = useCallback(() => {
     if (videoRef.current?.srcObject) {
       (videoRef.current.srcObject as MediaStream).getTracks().forEach(t => t.stop());
       videoRef.current.srcObject = null;
     }
     setIsCameraOpen(false);
-  };
+  }, []);
 
-  const capturePhoto = async () => {
-    if (videoRef.current && canvasRef.current) {
-      setIsLoading(true);
-      const canvas = canvasRef.current;
-      canvas.width = videoRef.current.videoWidth;
-      canvas.height = videoRef.current.videoHeight;
-      canvas.getContext('2d')?.drawImage(videoRef.current, 0, 0);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      await storageService.current.uploadAsset(dataUrl, 'UPLOADS', `cap_${Date.now()}.jpg`);
-      setState(prev => ({ ...prev, image: dataUrl }));
-      stopCamera();
-      setStep('league-select');
-      setIsLoading(false);
-    }
-  };
+  const capturePhoto = useCallback(async () => {
+    if (!videoRef.current || !canvasRef.current) return;
+
+    setIsLoading(true);
+    const canvas = canvasRef.current;
+    canvas.width = videoRef.current.videoWidth;
+    canvas.height = videoRef.current.videoHeight;
+    canvas.getContext('2d')?.drawImage(videoRef.current, 0, 0);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    await storageService.current.uploadAsset(dataUrl, 'UPLOADS', `cap_${Date.now()}.jpg`);
+    setState(prev => ({ ...prev, image: dataUrl }));
+    stopCamera();
+    setStep('league-select');
+    setIsLoading(false);
+  }, [stopCamera]);
 
   const downloadResult = useCallback(() => {
     if (!resultImage) return;
@@ -170,15 +99,16 @@ const App: React.FC = () => {
     document.body.removeChild(link);
   }, [resultImage, state.team, state.number]);
 
-  const handleSwap = async () => {
+  const handleSwap = useCallback(async () => {
     if (!state.image || !state.team) return;
+
     setIsLoading(true);
     setStep('processing');
     try {
       const result = await geminiService.current.performJerseySwap(
-        state.image, 
-        state.team.name, 
-        state.number, 
+        state.image,
+        state.team.name,
+        state.number,
         state.removeBackground
       );
       setResultImage(result);
@@ -189,7 +119,7 @@ const App: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [state.image, state.team, state.number, state.removeBackground]);
 
   const filteredTeams = TEAMS.filter(t => t.leagueId === state.league?.id);
 
